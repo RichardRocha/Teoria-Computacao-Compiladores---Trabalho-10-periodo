@@ -1,0 +1,22 @@
+policy LGPD_Protecao {
+    entity CPF {
+        risk: critical;
+        action: suppress;
+    }
+    entity EMAIL {
+        risk: high;
+        action: generalize;
+    }
+    entity TELEFONE {
+        risk: low;
+        action: keep;
+    }
+    entity CEP {
+        risk: medium;
+        action: generalize;
+    }
+    entity DATA {
+        risk: medium;
+        action: generalize;
+    }
+}

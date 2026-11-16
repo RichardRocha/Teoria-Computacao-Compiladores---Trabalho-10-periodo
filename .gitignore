@@ -1,0 +1,19 @@
+# Ambiente virtual e caches do Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Arquivos gerados automaticamente pelo PLY (Lex/Yacc)
+parsetab.py
+parser.out
+
+# Saídas geradas em tempo de execução
+output/
+
+# Arquivos de sistema e IDEs
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

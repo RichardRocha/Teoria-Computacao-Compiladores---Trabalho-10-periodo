@@ -1,0 +1,394 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Simulador AnonDSL: AST &rarr; Bytecode RPN &rarr; Stack VM</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;700;900&family=Fira+Code:wght@400;700&display=swap');
+        body { font-family: 'Inter', sans-serif; background-color: #0f172a; color: #f8fafc; overflow: hidden; }
+        .font-mono { font-family: 'Fira Code', monospace; }
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: #334155; border-radius: 3px; }
+        .canvas-container { position: relative; width: 100%; height: 100%; }
+        .list-enter { animation: slideInRight 0.2s cubic-bezier(0.4, 0, 0.2, 1) forwards; }
+        @keyframes slideInRight { from { opacity: 0; transform: translateX(-10px); } to { opacity: 1; transform: translateX(0); } }
+        .highlight-mem { animation: flashGreen 0.6s ease-out; }
+        @keyframes flashGreen { 0% { background-color: rgba(16, 185, 129, 0.6); } 100% { background-color: transparent; } }
+        .floating-rpn-badge {
+            position: absolute; background: rgba(79, 70, 229, 0.95); color: #fff;
+            font-size: 11px; font-family: 'Fira Code', monospace; padding: 4px 8px;
+            border-radius: 6px; pointer-events: none; z-index: 50; white-space: nowrap;
+            border: 1px solid rgba(129, 140, 248, 0.5); transform: translate(-50%, -50%);
+        }
+    </style>
+</head>
+<body class="h-screen w-screen flex flex-col antialiased">
+    <nav class="bg-slate-900 border-b border-slate-800 shadow-sm z-10 flex-none">
+        <div class="max-w-[1900px] mx-auto px-4 h-14 flex items-center justify-between">
+            <div class="flex items-center gap-3">
+                <span class="text-2xl">🛡️</span>
+                <span class="font-black text-lg tracking-tight text-transparent bg-clip-text bg-gradient-to-r from-indigo-400 to-emerald-400">
+                    Compilador AnonDSL: AST &rarr; Bytecode RPN &rarr; AnonVM
+                </span>
+            </div>
+            <div class="flex gap-4 items-center">
+                <div class="text-xs text-slate-400 bg-slate-800 px-3 py-1.5 rounded border border-slate-700">
+                    Nó AST: <span id="ast-node-badge" class="text-white font-bold">-</span>
+                </div>
+                <div class="text-xs font-medium text-slate-400 bg-slate-800 px-3 py-1.5 rounded-full border border-slate-700">
+                    Status: <span id="status-badge" class="text-indigo-400 font-bold uppercase">Aguardando Início</span>
+                </div>
+                <button id="btn-reset" class="px-3 py-1.5 text-xs font-bold bg-rose-600/20 text-rose-400 hover:bg-rose-600/40 border border-rose-500/30 rounded">
+                    Resetar
+                </button>
+            </div>
+        </div>
+    </nav>
+
+    <main class="flex-1 w-full max-w-[1900px] mx-auto p-4 flex gap-4 min-h-0">
+        <!-- COLUNA 1: AST AnonDSL -->
+        <section class="flex flex-col w-[46%] bg-slate-800/50 rounded-2xl border border-slate-700 shadow-xl overflow-hidden">
+            <header class="bg-slate-800 px-4 py-3 border-b border-slate-700 flex justify-between items-center">
+                <h2 class="text-xs font-bold text-slate-300 uppercase tracking-wider flex items-center gap-2">
+                    <span class="w-2 h-2 rounded-full bg-indigo-500"></span> 1. AST da Política (Front-end PLY)
+                </h2>
+                <span class="text-xs font-mono text-indigo-300">Síntese Pós-Ordem</span>
+            </header>
+            <div class="flex-1 relative p-2 min-h-0 bg-slate-900/30 overflow-auto" id="canvas-scroll-area">
+                <div class="canvas-container" id="canvas-wrapper">
+                    <canvas id="astCanvas"></canvas>
+                </div>
+            </div>
+            <div class="p-4 bg-slate-800 border-t border-slate-700 space-y-3">
+                <div class="bg-slate-900 border border-indigo-500/30 p-3 rounded-lg h-[105px] flex flex-col justify-between">
+                    <div class="flex justify-between items-center">
+                        <span class="text-[10px] text-indigo-400 uppercase font-black tracking-widest">Regra YACC / Validação Semântica</span>
+                        <span id="yacc-rule-name" class="text-[10px] bg-slate-800 text-slate-400 px-2 py-0.5 rounded font-mono border border-slate-700">-</span>
+                    </div>
+                    <code id="yacc-rule-code" class="text-emerald-300 text-xs font-mono block">Aguardando início...</code>
+                    <div id="yacc-rule-desc" class="text-slate-400 text-[11px] border-t border-slate-700/50 pt-1">
+                        Clique em "Processar Nó" para sintetizar o Bytecode RPN da política.
+                    </div>
+                </div>
+                <button id="btn-step-compile" class="w-full py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg font-bold shadow-lg transition-all">
+                    ▶ Processar Nó da AST (Visitor Step)
+                </button>
+            </div>
+        </section>
+
+        <!-- COLUNA 2: Política DSL & Bytecode RPN -->
+        <section class="flex flex-col w-[22%] bg-slate-800/50 rounded-2xl border border-slate-700 shadow-xl overflow-hidden">
+            <header class="bg-slate-800 px-4 py-3 border-b border-slate-700">
+                <h2 class="text-xs font-bold text-slate-300 uppercase tracking-wider flex items-center gap-2">
+                    <span class="w-2 h-2 rounded-full bg-cyan-500"></span> 2. Bytecode RPN Gerado
+                </h2>
+            </header>
+            <div class="p-3 bg-slate-900/80 border-b border-slate-700 font-mono text-[11px] leading-tight">
+                <div class="text-slate-500 text-[10px] mb-1 uppercase font-bold">Política AnonDSL</div>
+                <span class="text-indigo-400">policy</span> LGPD_Protecao {<br>
+                &nbsp;&nbsp;<span class="text-cyan-400">entity</span> CPF { risk: <span class="text-rose-400">critical</span>; action: <span class="text-amber-400">suppress</span>; }<br>
+                &nbsp;&nbsp;<span class="text-cyan-400">entity</span> EMAIL { risk: <span class="text-orange-400">high</span>; action: <span class="text-emerald-400">generalize</span>; }<br>
+                }
+            </div>
+            <div class="flex-1 p-2 overflow-y-auto bg-slate-900/50 space-y-1" id="bytecode-list">
+                <div class="h-full flex items-center justify-center text-slate-600 text-xs italic text-center px-4">
+                    Inicie a compilação para emitir instruções...
+                </div>
+            </div>
+        </section>
+
+        <!-- COLUNA 3: Máquina Virtual AnonVM -->
+        <section class="flex flex-col w-[32%] bg-slate-800/50 rounded-2xl border border-slate-700 shadow-xl overflow-hidden">
+            <header class="bg-slate-800 px-4 py-3 border-b border-slate-700 flex justify-between items-center">
+                <h2 class="text-xs font-bold text-slate-300 uppercase tracking-wider flex items-center gap-2">
+                    <span class="w-2 h-2 rounded-full bg-emerald-500"></span> 3. Máquina Virtual (AnonVM)
+                </h2>
+                <div class="text-xs font-mono bg-slate-900 px-2 py-1 rounded text-slate-400">
+                    PC: <span id="vm-ip-badge" class="text-emerald-400 font-bold">0</span>
+                </div>
+            </header>
+
+            <div class="bg-slate-900/80 p-3 border-b border-slate-700 text-center">
+                <div class="text-[10px] font-bold text-slate-500 uppercase tracking-widest">Instrução Atual</div>
+                <div id="vm-current-inst" class="font-mono text-xl font-black text-slate-500 h-7 flex items-center justify-center">-</div>
+            </div>
+
+            <div class="flex-1 flex min-h-0 border-b border-slate-700">
+                <div class="w-5/12 flex flex-col border-r border-slate-700">
+                    <div class="bg-slate-800 py-1 text-center text-[10px] font-bold text-slate-400 uppercase border-b border-slate-700">Eval Stack</div>
+                    <div class="flex-1 p-2 bg-slate-900/50 overflow-y-auto flex flex-col-reverse justify-start gap-1" id="vm-stack">
+                        <div class="text-center text-xs text-slate-600 font-mono">vazia</div>
+                    </div>
+                </div>
+                <div class="w-7/12 flex flex-col">
+                    <div class="bg-slate-800 py-1 text-center text-[10px] font-bold text-slate-400 uppercase border-b border-slate-700">Tabela de Símbolos</div>
+                    <div class="flex-1 p-2 bg-slate-900/50 overflow-y-auto">
+                        <table class="w-full text-left border-collapse text-[10px] font-mono">
+                            <thead>
+                                <tr class="text-slate-500 border-b border-slate-700">
+                                    <th class="pb-1">Entidade</th>
+                                    <th class="pb-1">Ação</th>
+                                    <th class="pb-1 text-right">Hits</th>
+                                </tr>
+                            </thead>
+                            <tbody id="vm-memory" class="divide-y divide-slate-800">
+                                <tr><td colspan="3" class="text-center text-slate-600 italic pt-2">vazia</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <div class="p-3 bg-slate-900/90 border-b border-slate-700 font-mono text-[11px]">
+                <div class="text-[10px] text-slate-400 uppercase font-bold mb-1">Saída em Tempo Real (teste.txt)</div>
+                <div id="vm-output-text" class="p-2 rounded bg-slate-950 border border-slate-800 text-emerald-300 min-h-[48px]">
+                    CPF: 555.456.789-00 | Email: pedro@email.com
+                </div>
+            </div>
+
+            <div class="p-4 bg-slate-800">
+                <button id="btn-step-vm" disabled class="w-full py-2.5 bg-slate-600 text-slate-400 rounded-lg font-bold cursor-not-allowed">
+                    ▶ Executar Instrução na VM
+                </button>
+            </div>
+        </section>
+    </main>
+
+    <script>
+        const astNodes = [
+            { id: 0, type: 'POLICY_SPEC', label: 'POLICY', x: 420, y: 50, left: 1, right: 2 },
+            { id: 1, type: 'ID', label: 'LGPD_Protecao', x: 160, y: 150 },
+            { id: 2, type: 'ENTITY_LIST', label: 'ENTITIES', x: 560, y: 150, left: 3, right: 7 },
+
+            { id: 3, type: 'ENTITY_DECL', label: 'ENTITY CPF', x: 340, y: 260, left: 4, right: 5 },
+            { id: 4, type: 'ID', label: 'CPF', x: 200, y: 370 },
+            { id: 5, type: 'PROPS', label: 'PROPS', x: 420, y: 370, left: 6, right: 11 },
+            { id: 6, type: 'RISK', label: 'critical', x: 340, y: 470 },
+            { id: 11, type: 'ACTION', label: 'suppress', x: 500, y: 470 },
+
+            { id: 7, type: 'ENTITY_DECL', label: 'ENTITY EMAIL', x: 760, y: 260, left: 8, right: 9 },
+            { id: 8, type: 'ID', label: 'EMAIL', x: 640, y: 370 },
+            { id: 9, type: 'PROPS', label: 'PROPS', x: 840, y: 370, left: 10, right: 12 },
+            { id: 10, type: 'RISK', label: 'high', x: 760, y: 470 },
+            { id: 12, type: 'ACTION', label: 'generalize', x: 920, y: 470 }
+        ];
+
+        const inputTokens = [
+            { type: 'PALAVRA', value: 'CPF:' },
+            { type: 'CPF', value: '555.456.789-00' },
+            { type: 'PALAVRA', value: '| Email:' },
+            { type: 'EMAIL', value: 'pedro@email.com' }
+        ];
+
+        let state = {
+            phase: 'COMPILING', gen: null, bytecode: [], activeNode: null,
+            symbolTable: {}, vm: { pc: 0, stack: [], rules: {}, labels: {}, tokIdx: 0, output: [] }
+        };
+
+        const DOM = {
+            canvas: document.getElementById('astCanvas'),
+            wrapper: document.getElementById('canvas-wrapper'),
+            nodeBadge: document.getElementById('ast-node-badge'),
+            yaccName: document.getElementById('yacc-rule-name'),
+            yaccCode: document.getElementById('yacc-rule-code'),
+            yaccDesc: document.getElementById('yacc-rule-desc'),
+            btnCompile: document.getElementById('btn-step-compile'),
+            bytecodeList: document.getElementById('bytecode-list'),
+            vmInst: document.getElementById('vm-current-inst'),
+            vmPc: document.getElementById('vm-ip-badge'),
+            vmStack: document.getElementById('vm-stack'),
+            vmMemory: document.getElementById('vm-memory'),
+            vmOut: document.getElementById('vm-output-text'),
+            btnVm: document.getElementById('btn-step-vm'),
+            btnReset: document.getElementById('btn-reset'),
+            status: document.getElementById('status-badge')
+        };
+
+        const ctx = DOM.canvas.getContext('2d');
+
+        function resizeCanvas() {
+            DOM.canvas.width = Math.max(DOM.wrapper.clientWidth, 1020);
+            DOM.canvas.height = Math.max(DOM.wrapper.clientHeight, 530);
+            drawAST();
+        }
+        window.addEventListener('resize', resizeCanvas);
+
+        function drawAST() {
+            ctx.clearRect(0, 0, DOM.canvas.width, DOM.canvas.height);
+            astNodes.forEach(n => {
+                ctx.lineWidth = 2; ctx.strokeStyle = '#475569';
+                [n.left, n.right].forEach(cid => {
+                    if (cid !== undefined) {
+                        const c = astNodes.find(x => x.id === cid);
+                        if (c) { ctx.beginPath(); ctx.moveTo(n.x, n.y); ctx.lineTo(c.x, c.y); ctx.stroke(); }
+                    }
+                });
+            });
+            astNodes.forEach(n => {
+                ctx.beginPath();
+                ctx.roundRect(n.x - 54, n.y - 18, 108, 36, 8);
+                ctx.fillStyle = n.id === state.activeNode ? '#6366f1' : (n.visited ? '#0f766e' : '#1e293b');
+                ctx.strokeStyle = n.id === state.activeNode ? '#e0e7ff' : (n.visited ? '#14b8a6' : '#64748b');
+                ctx.fill(); ctx.lineWidth = 2; ctx.stroke();
+                ctx.fillStyle = '#f8fafc'; ctx.font = 'bold 11px Fira Code';
+                ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+                ctx.fillText(n.label, n.x, n.y);
+            });
+        }
+
+        function emit(inst) {
+            state.bytecode.push(inst);
+            if (state.bytecode.length === 1) DOM.bytecodeList.innerHTML = '';
+            const el = document.createElement('div');
+            el.className = 'list-enter bg-slate-800 border border-slate-700 rounded px-2 py-1 flex gap-2 font-mono text-xs items-center';
+            let color = 'text-cyan-300 font-bold';
+            if (['INIT_POLICY', 'BIND_RULE', 'LOAD_STREAM', 'HAS_TOKEN', 'FETCH_TOKEN', 'APPLY_RULE', 'HALT'].includes(inst)) color = 'text-amber-400 font-bold';
+            else if (['JF', 'JUMP'].includes(inst)) color = 'text-indigo-400 font-bold';
+            else if (inst.endsWith(':')) color = 'text-emerald-400 italic';
+            el.innerHTML = `<span class="text-[10px] text-slate-500 w-5">${(state.bytecode.length - 1).toString().padStart(2, '0')}</span><span class="${color}">${inst}</span>`;
+            DOM.bytecodeList.appendChild(el);
+            DOM.bytecodeList.scrollTop = DOM.bytecodeList.scrollHeight;
+        }
+
+        function renderSymbolTable() {
+            const entries = Object.entries(state.symbolTable);
+            if (!entries.length) {
+                DOM.vmMemory.innerHTML = '<tr><td colspan="3" class="text-center text-slate-600 italic pt-2">vazia</td></tr>';
+                return;
+            }
+            DOM.vmMemory.innerHTML = entries.map(([k, v]) => `
+                <tr id="mem-${k}">
+                    <td class="py-1 text-cyan-300 font-bold">${k}</td>
+                    <td class="py-1 text-amber-300">${v.action}</td>
+                    <td class="py-1 text-right text-emerald-400 font-bold">${v.hits}</td>
+                </tr>
+            `).join('');
+        }
+
+        function updateInfo(rule, code, desc, label) {
+            DOM.nodeBadge.textContent = label;
+            DOM.yaccName.textContent = rule;
+            DOM.yaccCode.textContent = code;
+            DOM.yaccDesc.textContent = desc;
+        }
+
+        function* astVisitor(id) {
+            const node = astNodes.find(n => n.id === id);
+            state.activeNode = node.id; drawAST();
+
+            if (node.type === 'POLICY_SPEC') {
+                updateInfo('p_policy_root', "p[0] = [ID, 'INIT_POLICY'] + p[4] + ['LOAD_STREAM', 'L0:', ...]", 'Nó raiz: inicializa política e gera laço de varredura.', node.label);
+                yield;
+                yield* astVisitor(node.left);
+                emit('INIT_POLICY');
+                yield;
+                yield* astVisitor(node.right);
+                ['LOAD_STREAM', 'L0:', 'HAS_TOKEN', 'JF', 'L1', 'FETCH_TOKEN', 'APPLY_RULE', 'JUMP', 'L0', 'L1:', 'HALT'].forEach(emit);
+            } else if (node.type === 'ENTITY_LIST' || node.type === 'PROPS') {
+                updateInfo('p_entity_list / p_property_list', 'p[0] = p[1] + p[2]', 'Concatena atributos/regras sintetizados dos filhos.', node.label);
+                yield;
+                yield* astVisitor(node.left);
+                yield* astVisitor(node.right);
+            } else if (node.type === 'ENTITY_DECL') {
+                updateInfo('p_entity_decl', "sa_insert_symbol(ID, props); p[0] = [ID, risk, action, 'BIND_RULE']", 'Valida conformidade LGPD e sintetiza instrução BIND_RULE.', node.label);
+                yield;
+                yield* astVisitor(node.left);
+                yield* astVisitor(node.right);
+                const ent = node.left === 4 ? 'CPF' : 'EMAIL';
+                const risk = ent === 'CPF' ? 'critical' : 'high';
+                const action = ent === 'CPF' ? 'suppress' : 'generalize';
+                state.symbolTable[ent] = { risk, action, hits: 0 };
+                renderSymbolTable();
+                emit('BIND_RULE');
+            } else {
+                updateInfo('Token Terminal', `emit('${node.label}')`, 'Folha léxica empilhada como operando RPN.', node.label);
+                emit(node.label);
+            }
+            node.visited = true;
+            state.activeNode = node.id; drawAST();
+            yield;
+        }
+
+        function stepCompile() {
+            if (state.phase !== 'COMPILING') return;
+            if (!state.gen) { state.gen = astVisitor(0); DOM.status.textContent = 'Compilando AST'; }
+            const res = state.gen.next();
+            if (res.done) {
+                state.phase = 'COMPILED'; state.activeNode = null; drawAST();
+                updateInfo('Concluído', 'Bytecode RPN pronto para AnonVM', 'Todas as regras foram validadas e compiladas.', 'FIM');
+                DOM.btnCompile.disabled = true;
+                DOM.btnCompile.className = 'w-full py-2.5 bg-slate-700 text-slate-400 rounded-lg font-bold cursor-not-allowed';
+                DOM.btnCompile.textContent = '✓ Bytecode Gerado';
+                DOM.btnVm.disabled = false;
+                DOM.btnVm.className = 'w-full py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg font-bold shadow-lg';
+                DOM.status.textContent = 'Pronto para VM';
+                state.bytecode.forEach((inst, i) => { if (inst.endsWith(':')) state.vm.labels[inst] = i; });
+            }
+        }
+
+        function stepVM() {
+            if (state.phase === 'COMPILED') { state.phase = 'RUNNING'; DOM.status.textContent = 'VM Executando'; }
+            if (state.phase !== 'RUNNING') return;
+
+            const vm = state.vm;
+            const inst = state.bytecode[vm.pc];
+            DOM.vmInst.textContent = inst;
+            DOM.vmInst.className = 'font-mono text-xl font-black text-emerald-400 h-7 flex items-center justify-center';
+            let jumped = false;
+
+            if (inst === 'INIT_POLICY') { vm.stack.pop(); }
+            else if (inst === 'BIND_RULE') {
+                const act = vm.stack.pop(), risk = vm.stack.pop(), ent = vm.stack.pop();
+                vm.rules[ent] = { risk, action: act };
+            } else if (inst === 'LOAD_STREAM') { vm.tokIdx = 0; vm.output = []; }
+            else if (inst === 'HAS_TOKEN') { vm.stack.push(vm.tokIdx < inputTokens.length ? 1 : 0); }
+            else if (inst === 'FETCH_TOKEN') { vm.stack.push(inputTokens[vm.tokIdx++]); }
+            else if (inst === 'APPLY_RULE') {
+                const tok = vm.stack.pop();
+                if (vm.rules[tok.type]) {
+                    const act = vm.rules[tok.type].action;
+                    state.symbolTable[tok.type].hits++;
+                    renderSymbolTable();
+                    vm.output.push(act === 'suppress' ? `[${tok.type}_SUPPRESSED]` : 'p***@email.com');
+                } else {
+                    vm.output.push(tok.value);
+                }
+                DOM.vmOut.textContent = vm.output.join(' ');
+            } else if (inst === 'JF') {
+                const cond = vm.stack.pop(), lbl = state.bytecode[vm.pc + 1];
+                if (cond === 0) { vm.pc = vm.labels[lbl + ':']; jumped = true; } else { vm.pc++; }
+            } else if (inst === 'JUMP') {
+                const lbl = state.bytecode[vm.pc + 1];
+                vm.pc = vm.labels[lbl + ':']; jumped = true;
+            } else if (inst === 'HALT') {
+                state.phase = 'HALTED'; DOM.status.textContent = 'Finalizado';
+                DOM.btnVm.disabled = true; DOM.btnVm.textContent = '✓ Execução Concluída';
+                DOM.btnVm.className = 'w-full py-2.5 bg-slate-700 text-slate-400 rounded-lg font-bold cursor-not-allowed';
+                return;
+            } else if (!inst.endsWith(':')) {
+                vm.stack.push(inst);
+            }
+
+            if (!jumped) vm.pc++;
+            DOM.vmPc.textContent = vm.pc;
+            DOM.vmStack.innerHTML = vm.stack.length ? vm.stack.map(x => {
+                const label = typeof x === 'object' ? `<${x.type}:${x.value}>` : x;
+                return `<div class="py-1 px-2 rounded bg-indigo-900/50 border border-indigo-500/40 font-mono text-[11px] text-center text-indigo-200">${label}</div>`;
+            }).join('') : '<div class="text-center text-xs text-slate-600 font-mono">vazia</div>';
+
+            document.querySelectorAll('#bytecode-list > div').forEach((el, idx) => {
+                el.classList.toggle('border-emerald-500', idx === vm.pc);
+                el.classList.toggle('bg-emerald-900/30', idx === vm.pc);
+            });
+        }
+
+        DOM.btnCompile.addEventListener('click', stepCompile);
+        DOM.btnVm.addEventListener('click', stepVM);
+        DOM.btnReset.addEventListener('click', () => location.reload());
+        setTimeout(() => { resizeCanvas(); renderSymbolTable(); }, 100);
+    </script>
+</body>
+</html>
