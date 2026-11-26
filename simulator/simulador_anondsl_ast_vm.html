@@ -144,9 +144,7 @@
 
             <div class="p-3 bg-slate-900/90 border-b border-slate-700 font-mono text-[11px]">
                 <div class="text-[10px] text-slate-400 uppercase font-bold mb-1">Saída em Tempo Real (teste.txt)</div>
-                <div id="vm-output-text" class="p-2 rounded bg-slate-950 border border-slate-800 text-emerald-300 min-h-[48px]">
-                    CPF: 555.456.789-00 | Email: pedro@email.com
-                </div>
+                <div id="vm-output-text" class="p-2 rounded bg-slate-950 border border-slate-800 text-emerald-300 min-h-[48px]"></div>
             </div>
 
             <div class="p-4 bg-slate-800">
@@ -158,6 +156,8 @@
     </main>
 
     <script>
+        const SOURCE_TEXT = "CPF: 555.456.789-00 | Email: richardnrocha@gmail.com";
+
         const astNodes = [
             { id: 0, type: 'POLICY_SPEC', label: 'POLICY', x: 420, y: 50, left: 1, right: 2 },
             { id: 1, type: 'ID', label: 'LGPD_Protecao', x: 160, y: 150 },
@@ -176,12 +176,27 @@
             { id: 12, type: 'ACTION', label: 'generalize', x: 920, y: 470 }
         ];
 
-        const inputTokens = [
-            { type: 'PALAVRA', value: 'CPF:' },
-            { type: 'CPF', value: '555.456.789-00' },
-            { type: 'PALAVRA', value: '| Email:' },
-            { type: 'EMAIL', value: 'pedro@email.com' }
-        ];
+        function tokenizeText(text) {
+            const regex = /(\b\d{3}\.\d{3}\.\d{3}-\d{2}\b|\b\d{11}\b|\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b|[.,!?;:]|[^\s.,!?;:]+(?:\s+[^\s.,!?;:]+)*)/g;
+            const tokens = [];
+            for (const match of text.matchAll(regex)) {
+                const value = match[0].trim();
+                if (!value) continue;
+
+                if (/^(\d{3}\.\d{3}\.\d{3}-\d{2}|\d{11})$/.test(value)) {
+                    tokens.push({ type: 'CPF', value });
+                } else if (/^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/.test(value)) {
+                    tokens.push({ type: 'EMAIL', value });
+                } else if (/^[.,!?;:]$/.test(value)) {
+                    tokens.push({ type: 'PONTUACAO', value });
+                } else {
+                    tokens.push({ type: 'PALAVRA', value });
+                }
+            }
+            return tokens;
+        }
+
+        const inputTokens = tokenizeText(SOURCE_TEXT);
 
         let state = {
             phase: 'COMPILING', gen: null, bytecode: [], activeNode: null,
@@ -206,6 +221,8 @@
             btnReset: document.getElementById('btn-reset'),
             status: document.getElementById('status-badge')
         };
+
+        DOM.vmOut.textContent = SOURCE_TEXT;
 
         const ctx = DOM.canvas.getContext('2d');
 
@@ -352,7 +369,21 @@
                     const act = vm.rules[tok.type].action;
                     state.symbolTable[tok.type].hits++;
                     renderSymbolTable();
-                    vm.output.push(act === 'suppress' ? `[${tok.type}_SUPPRESSED]` : 'p***@email.com');
+
+                    if (act === 'suppress') {
+                        vm.output.push(`[${tok.type}_SUPPRESSED]`);
+                    } else if (act === 'generalize') {
+                        if (tok.type === 'EMAIL' && tok.value.includes('@')) {
+                            const [user, domain] = tok.value.split('@');
+                            vm.output.push(`${user[0]}***@${domain}`);
+                        } else if (tok.type === 'CPF') {
+                            vm.output.push(`${tok.value.slice(0, 3)}.***.***-${tok.value.slice(-2)}`);
+                        } else {
+                            vm.output.push(tok.value);
+                        }
+                    } else {
+                        vm.output.push(tok.value);
+                    }
                 } else {
                     vm.output.push(tok.value);
                 }

@@ -42,9 +42,7 @@ class AnonDSLCompiler:
     def t_error(self, t):
         raise SyntaxError(f"Erro Léxico na política (linha {t.lineno}): caractere inválido '{t.value[0]}'")
 
-    # -----------------------------------------------------------------
     # REGRAS GRAMATICAIS (YACC) + SÍNTESE DE BYTECODE RPN
-    # -----------------------------------------------------------------
     def p_policy_root(self, p):
         'policy_spec : POLICY IDENTIFIER LBRACE entity_list RBRACE'
         policy_name = p[2]
@@ -97,9 +95,7 @@ class AnonDSLCompiler:
             raise SyntaxError(f"Erro Sintático na linha {p.lineno} (coluna {p.lexpos}): token inesperado '{p.value}' ({p.type})")
         raise SyntaxError("Erro Sintático: Fim de arquivo inesperado (verifique chaves '}' faltantes).")
 
-    # -----------------------------------------------------------------
     # TABELA DE SÍMBOLOS E VALIDAÇÃO SEMÂNTICA
-    # -----------------------------------------------------------------
     def sa_insert_symbol(self, entity_name, props):
         valid_entities = {'CPF', 'EMAIL', 'TELEFONE', 'CEP', 'DATA'}
         valid_risks = {'critical', 'high', 'medium', 'low'}

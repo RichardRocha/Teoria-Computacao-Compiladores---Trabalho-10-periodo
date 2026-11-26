@@ -10,9 +10,9 @@ Compilador completo e Máquina Virtual baseada em pilha (**`AnonVM`**) desenvolv
 Projeto prático desenvolvido para a disciplina de **Teoria da Computação e Compiladores** (10º Período — Engenharia de Computação, Fundação Hermínio Ometto — FHO).
 
 ### Autores
-* **Richard Nicholas Rocha**
-* **Arlyson Silva**
-* **Kauan Vitor Torres de Melo**
+* **Richard Nicholas Rocha** - **RA: 113760**
+* **Arlyson Silva** - **RA: 113627**
+* **Kauan Vitor Torres de Melo** - **RA: 113471**
 
 ---
 
